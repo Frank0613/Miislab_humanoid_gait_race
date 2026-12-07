@@ -19,6 +19,11 @@ def test_task_registrations():
             "default_agent": "skrl",
         },
         "Miislab-Humanoid-Gait-Rl-G1-Race-Final": {
+            "entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_loop_env:HumanoidGaitLoopRaceEnv",
+            "env_cfg_entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_env_cfg:HumanoidGaitLoopRaceEnvCfg",
+            "default_agent": "skrl",
+        },
+        "Miislab-Humanoid-Gait-Rl-G1-Race-Final-Straight": {
             "entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_env:HumanoidGaitRaceTrackEnv",
             "env_cfg_entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_env_cfg:HumanoidGaitRaceTrackEnvCfg",
             "default_agent": "skrl",

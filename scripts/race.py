@@ -35,8 +35,9 @@ switch between the follow camera and your own camera. The result of every group 
 Without a Kit window (``--viz newton``, no visualizer) or with ``--auto``, the races run one after the other.
 
 Checkpoints on the command line race instead of the schedule, ``--rounds`` times. ``--task`` picks the race:
-``final`` (obstacles, the default), ``midterm`` (the same track without obstacles), ``midterm-plus`` (rough ground
-all the way, no stairs) or any task id.
+``final`` (a lap of the loop course with bends, sand, mud and obstacles, the default), ``final-straight`` (the
+100 m straight course with obstacles), ``midterm`` (the straight course without obstacles), ``midterm-plus`` (rough
+ground all the way, no stairs) or any task id.
 
 .. code-block:: bash
 
@@ -57,6 +58,7 @@ import tempfile
 
 RACE_TASKS = {
     "final": "Miislab-Humanoid-Gait-Rl-G1-Race-Final",
+    "final-straight": "Miislab-Humanoid-Gait-Rl-G1-Race-Final-Straight",
     "midterm": "Miislab-Humanoid-Gait-Rl-G1-Race-Midterm",
     "midterm-plus": "Miislab-Humanoid-Gait-Rl-G1-Race-Midterm-Plus",
 }
@@ -98,13 +100,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--task",
         type=str,
         default=None,
-        help="Race task: final (obstacles), midterm (no obstacles), midterm-plus (rough ground) or a task id. "
+        help="Race task: final (loop), final-straight, midterm (flat), midterm-plus (rough ground) or a task id. "
         "Default: the schedule's task, else final.",
     )
     parser.add_argument("--agent", type=str, default=None, help="Agent configuration entry point.")
     parser.add_argument("--rounds", type=int, default=1, help="Races of the checkpoints given on the command line.")
-    parser.add_argument("--track_length", type=float, default=None, help="Start-to-finish distance [m].")
-    parser.add_argument("--lane_width", type=float, default=None, help="Distance between fence rows [m].")
+    parser.add_argument("--track_length", type=float, default=None, help="Start-to-finish distance [m] (straight).")
+    parser.add_argument("--lane_width", type=float, default=None, help="Distance between fence rows [m] (straight).")
+    parser.add_argument("--laps", type=int, default=None, help="Laps of the loop course (final).")
     parser.add_argument("--difficulty", type=float, default=None, help="Obstacle difficulty from 0 to 1.")
     parser.add_argument(
         "--obstacles",
@@ -116,6 +119,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--course_seed", type=int, default=None, help="Seed of the random obstacles.")
     parser.add_argument("--time_limit", type=float, default=None, help="Race time limit [s].")
     parser.add_argument("--speed", type=float, default=None, help="Forward-velocity command of every robot [m/s].")
+    parser.add_argument(
+        "--corner_speed",
+        type=float,
+        default=None,
+        help="Forward-velocity command in the right-angle corners [m/s] (final).",
+    )
+    parser.add_argument(
+        "--pillar_speed",
+        type=float,
+        default=None,
+        help="Forward-velocity command in the pillar forest [m/s] (final, default 0.5).",
+    )
     parser.add_argument(
         "--fixed_camera",
         action="store_true",
@@ -342,11 +357,16 @@ def run_race(argv: list[str]):
         lanes = args_cli.lanes or schedule.get("lanes", 0)
         env_cfg.scene.num_envs = max(lanes, *(len(r["agents"]) for r in rounds))
         course = env_cfg.course
-        for option in ("track_length", "lane_width", "difficulty"):
-            if getattr(args_cli, option) is not None:
-                setattr(course, option, getattr(args_cli, option))
-        if args_cli.obstacles is not None:
-            course.obstacles = tuple(args_cli.obstacles)
+        # course options: those of the straight course (track_length, lane_width, obstacles) or of the loop (laps)
+        fields = course.__dataclass_fields__
+        for option in ("track_length", "lane_width", "difficulty", "laps", "obstacles"):
+            value = getattr(args_cli, option)
+            if value is None:
+                continue
+            if option not in fields:
+                print(f"[RACE] --{option} does not apply to the {task_name} course, ignored")
+                continue
+            setattr(course, option, tuple(value) if option == "obstacles" else value)
         if args_cli.course_seed is not None:
             course.seed = args_cli.course_seed
         course.obstacle_layout()  # fail early if the obstacles do not fit on the track
@@ -354,6 +374,16 @@ def run_race(argv: list[str]):
             env_cfg.episode_length_s = args_cli.time_limit
         if args_cli.speed is not None:
             env_cfg.race_lin_vel_x = args_cli.speed
+        if args_cli.corner_speed is not None:
+            if hasattr(env_cfg, "corner_speed"):
+                env_cfg.corner_speed = args_cli.corner_speed
+            else:
+                print(f"[RACE] --corner_speed does not apply to the {task_name} course, ignored")
+        if args_cli.pillar_speed is not None:
+            if hasattr(env_cfg, "pillar_speed"):
+                env_cfg.pillar_speed = args_cli.pillar_speed
+            else:
+                print(f"[RACE] --pillar_speed does not apply to the {task_name} course, ignored")
         # the robots stay where they are after a race, until the next round is loaded
         env_cfg.auto_restart = False
         if args_cli.seed is not None:

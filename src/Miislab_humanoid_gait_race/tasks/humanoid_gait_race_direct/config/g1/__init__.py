@@ -27,6 +27,17 @@ gym.register(
 # final: obstacles along the track, as the training terrain
 gym.register(
     id="Miislab-Humanoid-Gait-Rl-G1-Race-Final",
+    entry_point=f"{__name__}.race_loop_env:HumanoidGaitLoopRaceEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.race_env_cfg:HumanoidGaitLoopRaceEnvCfg",
+        "default_agent": "skrl",
+        "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
+    },
+)
+
+gym.register(
+    id="Miislab-Humanoid-Gait-Rl-G1-Race-Final-Straight",
     entry_point=f"{__name__}.race_env:HumanoidGaitRaceTrackEnv",
     disable_env_checker=True,
     kwargs={

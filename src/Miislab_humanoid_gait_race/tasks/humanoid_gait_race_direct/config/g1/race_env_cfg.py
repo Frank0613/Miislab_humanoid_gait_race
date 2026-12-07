@@ -16,6 +16,9 @@ from isaaclab.utils import configclass
 from isaaclab.visualizers import VisualizerCfg
 
 from .env_cfg import HumanoidGaitRaceEnvCfg, HumanoidGaitRaceSceneCfg
+from .loop_course import LoopCourseCfg
+from .loop_terrain import LoopTerrainGeneratorCfg
+from .loop_track import LoopTrackCfg
 from .race_course import RaceCourseCfg
 from .race_terrain import RaceTerrainGeneratorCfg
 from .race_track import RaceTrackCfg
@@ -141,3 +144,73 @@ class HumanoidGaitRaceTrackMidtermPlusEnvCfg(HumanoidGaitRaceTrackEnvCfg):
     """
 
     course: RaceCourseCfg = RaceCourseCfg(obstacles=("rough",), rough_fill=True, rough_noise_range=(0.02, 0.20))
+
+
+@configclass
+class HumanoidGaitLoopRaceSceneCfg(HumanoidGaitRaceSceneCfg):
+    """Loop course: track, obstacles and grass as the terrain; sand, mud and the start gantry as decorations."""
+
+    terrain = TerrainImporterCfg(
+        prim_path="/World/ground",
+        terrain_type="generator",
+        terrain_generator=LoopTerrainGeneratorCfg(),
+        use_terrain_origins=False,
+        collision_group=-1,
+        physics_material=sim_utils.RigidBodyMaterialCfg(
+            friction_combine_mode="multiply",
+            restitution_combine_mode="multiply",
+            static_friction=1.0,
+            dynamic_friction=1.0,
+        ),
+        visual_material=None,
+        debug_vis=False,
+    )
+    race_track = AssetBaseCfg(prim_path="/World/RaceTrack", spawn=LoopTrackCfg())
+
+
+@configclass
+class HumanoidGaitLoopRaceEnvCfg(HumanoidGaitRaceTrackEnvCfg):
+    """Final race: laps of a closed loop with hairpins over sand, a muddy S chicane and obstacles on the straights.
+
+    All robots share the track and run through each other. The yaw-rate command steers every robot along the track
+    center line, so the bends test how well a policy follows yaw-rate commands while walking.
+    """
+
+    # one lap is about 113 m: about 2 minutes at the commanded 1 m/s, with time to spare for the obstacles
+    episode_length_s = 300.0
+
+    scene: HumanoidGaitLoopRaceSceneCfg = HumanoidGaitLoopRaceSceneCfg(
+        num_envs=2, env_spacing=2.5, replicate_physics=True
+    )
+    course: LoopCourseCfg = LoopCourseCfg()
+
+    # steering along the center line: toward the point this far ahead on it [m], plus the yaw rate of the bend
+    lookahead = 1.5
+    # a robot that turned away keeps walking while it turns back, which policies do better than turning in place;
+    # only one facing fully backwards (the error is unwrapped, so after more than a half turn) stops to turn
+    turn_in_place_angle = math.pi
+    # except next to a guard rail [m], facing more than this away [rad]: walking on would push it into the rail
+    rail_turn_distance = 0.8
+    rail_turn_angle = math.pi / 3
+    curvature_feed_forward = True
+    # forward command in the sharp bends [m/s], None for the same speed everywhere: from corner_preview before a
+    # center line curvature of corner_curvature [1/m] or more, to its end
+    corner_speed: float | None = None
+    corner_curvature = 0.3
+    corner_preview = 1.5
+    # forward command in the pillar forest [m/s], None for no slowdown: from pillar_preview [m] before it to its end;
+    # the yaw-rate command still follows the center line, the policy has to walk around the pillars itself
+    pillar_speed: float | None = 0.5
+    pillar_preview = 1.5
+    # a robot moves less than this along the track between two steps [m]
+    progress_window = 3.0
+
+    # follow camera: from the side, higher up, framing the leading robots
+    camera_pitch_deg = 55.0
+    camera_min_distance = 8.0
+    label_max_width = 2.0  # [m]
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        # overview of the whole loop from the south
+        self.sim.default_visualizer_cfg = VisualizerCfg(eye=(18.0, -28.0, 30.0), lookat=(18.0, 6.0, 0.0))

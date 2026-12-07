@@ -114,14 +114,37 @@ class _Builder:
                     self.box(group, color, (center[0], center[1] + u, center[2] + v), (size[0], du, dv))
 
 
-def _spawn_fences(stage: Usd.Stage, root: str, cfg: RaceTrackCfg):
-    """Guard rails, each as a hidden static collider and a visual-only copy.
+def add_fence(stage: Usd.Stage, path: str, fence_usd_path: str, translation, orientation=None, scale=None):
+    """One guard rail at ``path``, as a hidden static collider and a visual-only copy.
 
     Newton hides the colliders of a body that has visual-only shapes, and the static world carries the arch and
     the gantry, so the rails are drawn from separate visual copies.
     """
     from pxr import Usd, UsdGeom, UsdPhysics  # noqa: PLC0415
 
+    root, name = path.rsplit("/", 1)
+    for kind in ("collider", "visual"):
+        fence = stage.DefinePrim(f"{root}/{kind}/{name}", "Xform")
+        fence.GetReferences().AddReference(fence_usd_path)
+        sim_utils.standardize_xform_ops(fence, translation=translation, orientation=orientation, scale=scale)
+        if kind == "collider":
+            # static collider: no rigid body, so it is attached to the world, and not drawn
+            UsdGeom.Imageable(fence).CreatePurposeAttr(UsdGeom.Tokens.guide)
+            for prim in Usd.PrimRange(fence):
+                if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+                    prim.RemoveAPI(UsdPhysics.RigidBodyAPI)
+        else:
+            # visual-only: open the instances so their physics schemas can be removed
+            for prim in [prim for prim in Usd.PrimRange(fence) if prim.IsInstance()]:
+                prim.SetInstanceable(False)
+            for prim in Usd.PrimRange(fence):
+                for api in (UsdPhysics.RigidBodyAPI, UsdPhysics.CollisionAPI, UsdPhysics.MassAPI):
+                    if prim.HasAPI(api):
+                        prim.RemoveAPI(api)
+
+
+def _spawn_fences(stage: Usd.Stage, root: str, cfg: RaceTrackCfg):
+    """Guard rails along the lane lines."""
     course = cfg.course
     fence_usd_path = retrieve_file_path(cfg.fence_usd_path)
     x_begin, x_end = -course.run_up, course.track_length + course.run_out
@@ -130,24 +153,7 @@ def _spawn_fences(stage: Usd.Stage, root: str, cfg: RaceTrackCfg):
         y = row * course.lane_width - course.width() / 2
         for seg in range(num_segments):
             x = x_begin + (seg + 0.5) * cfg.fence_length
-            for kind in ("collider", "visual"):
-                fence = stage.DefinePrim(f"{root}/Fences/{kind}/row_{row}_fence_{seg}", "Xform")
-                fence.GetReferences().AddReference(fence_usd_path)
-                sim_utils.standardize_xform_ops(fence, translation=(x, y, 0.0))
-                if kind == "collider":
-                    # static collider: no rigid body, so it is attached to the world, and not drawn
-                    UsdGeom.Imageable(fence).CreatePurposeAttr(UsdGeom.Tokens.guide)
-                    for prim in Usd.PrimRange(fence):
-                        if prim.HasAPI(UsdPhysics.RigidBodyAPI):
-                            prim.RemoveAPI(UsdPhysics.RigidBodyAPI)
-                else:
-                    # visual-only: open the instances so their physics schemas can be removed
-                    for prim in [prim for prim in Usd.PrimRange(fence) if prim.IsInstance()]:
-                        prim.SetInstanceable(False)
-                    for prim in Usd.PrimRange(fence):
-                        for api in (UsdPhysics.RigidBodyAPI, UsdPhysics.CollisionAPI, UsdPhysics.MassAPI):
-                            if prim.HasAPI(api):
-                                prim.RemoveAPI(api)
+            add_fence(stage, f"{root}/Fences/row_{row}_fence_{seg}", fence_usd_path, (x, y, 0.0))
 
 
 def _spawn_grass(builder: _Builder, cfg: RaceTrackCfg):

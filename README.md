@@ -4,9 +4,10 @@ An installable downstream Isaac Lab task package with a standard uv `src` layout
 
 The registered tasks are:
 - `Miislab-Humanoid-Gait-Race-G1-Direct-v1`: velocity-tracking locomotion on rough terrain, used for training
-- `Miislab-Humanoid-Gait-Rl-G1-Race-Final`: race of trained policies on an obstacle course, see [Race](#race)
-- `Miislab-Humanoid-Gait-Rl-G1-Race-Midterm`: the same race on a flat track without obstacles, a straight sprint
-- `Miislab-Humanoid-Gait-Rl-G1-Race-Midterm-Plus`: the same track with rough ground (bumps up to 20 cm) from start to finish, no stairs
+- `Miislab-Humanoid-Gait-Rl-G1-Race-Final`: final race, one lap of a loop with bends, sand, mud and obstacles, see [Race](#race)
+- `Miislab-Humanoid-Gait-Rl-G1-Race-Final-Straight`: the former final, 100 m straight with obstacles
+- `Miislab-Humanoid-Gait-Rl-G1-Race-Midterm`: 100 m straight, flat
+- `Miislab-Humanoid-Gait-Rl-G1-Race-Midterm-Plus`: 100 m straight, rough ground (bumps up to 20 cm), no stairs
 
 ## Installation
 
@@ -46,13 +47,42 @@ uv run python scripts/race.py --viz kit
 
 ## Race
 
-100 m straight track, one G1 per checkpoint, one lane each. Name label above each robot = checkpoint file name.
+One G1 per checkpoint. Name label above each robot = checkpoint file name.
 
-| Task (`--task`) | Track |
-| --- | --- |
-| `final` (default) | rough, stairs up, boxes, stairs down, slope |
-| `midterm` | flat |
-| `midterm-plus` | rough all the way (bumps 2-20 cm), no stairs |
+| Task (`--task`) | Track | Time limit |
+| --- | --- | --- |
+| `final` (default) | loop, 137 m per lap, see below | 300 s |
+| `final-straight` | 100 m straight: rough, stairs up, boxes, stairs down, slope | 60 s |
+| `midterm` | 100 m straight, flat | 60 s |
+| `midterm-plus` | 100 m straight, rough all the way (bumps 2-20 cm), no stairs | 60 s |
+
+### Final: loop course
+
+```
+ ┌─────── S chicane (mud) ←── boxes ← stair bridge ← rough ←──── top straight ────┐
+ │ square end: 2 right-angle corners (R 2.5 m)                hairpin R 6 m (sand)
+ └─ start/finish ─→ slope hill ─→ waves ─→ pillar forest ─ bottom straight ──────┘
+```
+
+Full terrain details for students: [Area_Info.md](Area_Info.md)
+
+- Run counterclockwise, one lap (`--laps`); start and finish on the same line
+- All robots share one track and start side by side; they do not collide (they pass through each other)
+- Guard rails on both sides, 0.55 m outside the track; the obstacles reach up to them
+- Steering: yaw-rate command = bend curvature × speed + heading error to a point 1.5 m ahead on the center line
+  (stiffness 1.0, clamped to ±1 rad/s); forward command 1.0 m/s, 0.5 m/s in the pillar forest
+- Progress and DNF distance are measured along the center line
+
+| Surface | Where | Height scan sees | Physics |
+| --- | --- | --- | --- |
+| Track | everywhere else | flat | friction 1.0 |
+| Sand | hairpin, on the track | 3 cm lower, 0-4 cm uneven | friction 0.5, softer contact |
+| Mud | S chicane | flat | friction 0.3, softer contact |
+| Obstacles | straights | geometry | difficulty 0.4; rough, boxes and waves higher than training |
+| Pillar forest | bottom straight | rows of 2-1-2 pillars, 0.3 m square, 1.2 m tall | gaps 1 m, rows 2 m apart; forward command 0.5 m/s, the yaw command does not steer around them |
+
+What to train for: yaw-rate tracking while walking (bends need ±0.17-0.4 rad/s, corrections up to ±1), low
+friction (0.3-1.0) and soft ground, which the height scan cannot see, and the training obstacles.
 
 ### Schedule (`schedule.json`)
 
@@ -112,21 +142,26 @@ Round 1 - Group 1
 | `--models_dir` | `models` | folder for bare names |
 | `--results_dir` | `results` | results folder |
 | `--auto` | off | no keys, races run back to back |
-| `--task` | schedule's `task`, else `final` | `final` / `midterm` / `midterm-plus` |
-| `--time_limit` | 60 | seconds per race |
+| `--task` | schedule's `task`, else `final` | `final` / `final-straight` / `midterm` / `midterm-plus` |
+| `--time_limit` | per task | seconds per race |
+| `--laps` | 1 | laps of the loop (final) |
 | `--speed` | 1.0 | forward command [m/s] |
+| `--corner_speed` | off | forward command in the right-angle corners [m/s] (final) |
+| `--pillar_speed` | 0.5 | forward command in the pillar forest [m/s] (final) |
 | `--difficulty` | 0.4 | obstacle difficulty 0-1 |
-| `--obstacles` | per task | obstacle list; empty = flat |
+| `--obstacles` | per task | obstacle list; empty = flat (straight tracks) |
 | `--course_seed` | 0 | seed of rough ground and boxes |
-| `--track_length` | 100 | [m] |
-| `--lane_width` | 3.0 | [m] |
+| `--track_length` | 100 | [m] (straight tracks) |
+| `--lane_width` | 3.0 | [m] (straight tracks) |
 | `--fixed_camera` | off | start with the free camera |
 
 ### Rules
 
-- Same command for every robot: 1.0 m/s forward, heading straight at the finish
-- Start: lane center, 0.5 m behind the line, facing the finish
-- Facing > 90° away: no forward command, turns back in place
+- Same command for every robot: 1.0 m/s forward; straight tracks: heading straight at the finish, loop: along the
+  center line
+- Start: 0.5 m behind the line, facing the finish (straight: lane center, loop: side by side)
+- Facing away: no forward command, turns back in place (straight: > 90°, loop: > 180°, or > 60° within 0.8 m of a
+  rail)
 - Falling does not end the race; the robot may get up (`out_on_fall = True` to disqualify)
 - Simulation blow-up (NaN) = out
 - Guard rails are invisible to the height scan; they only block
