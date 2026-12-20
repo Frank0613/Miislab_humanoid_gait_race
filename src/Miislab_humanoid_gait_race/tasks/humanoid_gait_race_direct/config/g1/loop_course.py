@@ -14,6 +14,10 @@ A closed loop, run counterclockwise (seen from above), made of::
 The bottom straight runs along +x at y = 0, the start line at x = :attr:`LoopCourseCfg.start_x`. The hairpin is a
 half circle; the chicane (left, right, left) ends on the line it started from, and the square end comes down as far
 as the hairpin went up, so the loop closes.
+
+Other shapes are set by :attr:`LoopCourseCfg.corners`: a polygon with rounded corners, run counterclockwise, whose first
+edge runs along +x from the origin through the start line. Its straights are named ``bottom`` (from the start line),
+``edge_1``, ``edge_2``, ... and ``home`` (back to the start line), its bends ``bend_0``, ``bend_1``, ...
 """
 
 from __future__ import annotations
@@ -24,13 +28,10 @@ import numpy as np
 
 from isaaclab.utils import configclass
 
-OBSTACLE_KINDS = ("rough", "stairs_up", "stairs_down", "boxes", "slope", "wave", "pillars")
+OBSTACLE_KINDS = ("rough", "stairs_up", "stairs_down", "boxes", "slope", "wave", "pillars", "lift")
 
 # surface types of the ground, see LoopCourseCfg.surface()
 GRASS, TRACK, OBSTACLE, SAND, MUD = range(5)
-
-# bends of the loop, by segment name; they have curbs
-BENDS = ("hairpin", "chicane", "corner_1", "corner_2")
 
 
 @configclass
@@ -66,6 +67,11 @@ class LoopCourseCfg:
     start_x: float = 6.0
     """Position of the start (and finish) line along the bottom straight [m]."""
 
+    corners: tuple[tuple[float, float, float], ...] | None = None
+    """Another shape: ``(x, y, radius)`` of the corners of a polygon, counterclockwise, the first at the origin and the
+    second on the +x axis, rounded with the given radius at the track center line [m]. A corner turning right makes an
+    S bend with its neighbors. None: the shape above (hairpin, chicane, square end)."""
+
     track_width: float = 3.0
     """Width of the track [m]."""
 
@@ -78,6 +84,10 @@ class LoopCourseCfg:
 
     top_obstacles: tuple[str, ...] = ("rough", "stairs_up", "boxes")
     """Obstacles of the top straight, before the chicane."""
+
+    straight_obstacles: tuple[tuple[str, tuple[str, ...]], ...] | None = None
+    """``(straight name, obstacles)`` of every straight with obstacles, in race order, instead of
+    :attr:`bottom_obstacles` and :attr:`top_obstacles`."""
 
     flat_margin: float = 3.0
     """Flat track at both ends of a straight's obstacles, and after the start line [m]."""
@@ -111,7 +121,11 @@ class LoopCourseCfg:
     wave_count: int = 3
     # pillar forest: rows of square pillars to walk around, not scaled by the difficulty
     pillar_rows: tuple[int, ...] = (2, 1, 2)
-    """Number of pillars in each row, centered on the track."""
+    """Number of pillars in each row, centered on the track (but see :attr:`pillar_offset`)."""
+    pillar_offset: float = 0.3
+    """A row with a pillar on the center line (an odd number of pillars) moves this far sideways, the first such row
+    to the left, the next to the right, and so on [m]: a robot on the center line brushes it with a shoulder instead
+    of walking into it head on."""
     pillar_size: float = 0.3
     """Side of a square pillar [m]."""
     pillar_height: float = 1.2
@@ -120,8 +134,31 @@ class LoopCourseCfg:
     """Gap between two pillars of a row [m]."""
     pillar_row_spacing: float = 2.0
     """Distance between two rows, center to center [m]."""
+    # lift: slabs of the track in a row, rising and sinking all race long in a pit; not scaled by the difficulty
+    lift_count: int = 1
+    """Number of slabs in a row along the track."""
+    lift_length: float = 2.0
+    """Length of one slab's part of the pit along the track [m]; the slabs span the track and the overhangs."""
+    lift_amplitude: float = 0.1
+    """The top of the slab moves this far above and below the track [m]."""
+    lift_period: float = 2.0
+    """Time of one rise and fall [s]; the slabs start flush with the track when the race starts."""
+    lift_phase: float = math.pi
+    """Phase between neighboring slabs [rad]: pi makes them alternate, one up while the next is down."""
+    lift_thickness: float = 0.2
+    """Thickness of the slab [m]."""
+    lift_gap: float = 0.1
+    """Gap between the slabs and the walls of their pit [m]."""
+    lift_seam: float = 0.05
+    """Gap between two neighboring slabs [m]."""
 
     # surfaces: sand on the hairpin, mud on the chicane, both on the track
+    sand_segments: tuple[str, ...] = ("hairpin",)
+    """Segments (bends) covered with sand."""
+
+    mud_segments: tuple[str, ...] = ("chicane",)
+    """Segments (bends) covered with mud."""
+
     sand_margin: float = 0.15
     """The sand covers the hairpin track but this much along each edge, which stays track under the edge lines [m]."""
 
@@ -164,6 +201,8 @@ class LoopCourseCfg:
 
     def segments(self) -> list[tuple[str, float, float]]:
         """``(kind, length, curvature)`` of every piece of the center line from the start line, around the loop."""
+        if self.corners is not None:
+            return self._polygon_segments()
         r, rc, rq = self.turn_radius, self.chicane_radius, self.corner_radius
         a = math.radians(self.chicane_angle_deg)
         chicane_advance = 4.0 * rc * math.sin(a)
@@ -185,6 +224,53 @@ class LoopCourseCfg:
             ("corner_2", math.pi / 2 * rq, 1.0 / rq),
             ("home", self.start_x, 0.0),
         ]
+
+    def _polygon_segments(self) -> list[tuple[str, float, float]]:
+        """Segments of the rounded polygon :attr:`corners`: straights along its edges, arcs at its corners."""
+        points = np.array([(x, y) for x, y, _ in self.corners], dtype=float)
+        radii = [r for _, _, r in self.corners]
+        n = len(points)
+        if n < 3 or np.linalg.norm(points[0]) > 1e-9 or abs(points[1][1]) > 1e-9 or points[1][0] <= 0.0:
+            raise ValueError("corners: at least 3, the first at the origin, the second on the +x axis.")
+        edges = np.roll(points, -1, axis=0) - points
+        lengths = np.linalg.norm(edges, axis=1)
+        heading = np.arctan2(edges[:, 1], edges[:, 0])
+        # turn at every corner, from the edge into it to the edge out of it
+        turn = (heading - np.roll(heading, 1) + math.pi) % (2 * math.pi) - math.pi
+        if abs(turn.sum() - 2 * math.pi) > 1e-6:
+            raise ValueError("corners: the polygon must run counterclockwise.")
+        tangent = [r * math.tan(abs(a) / 2) for r, a in zip(radii, turn, strict=True)]
+        straight = [lengths[i] - tangent[i] - tangent[(i + 1) % n] for i in range(n)]
+        if min(straight) < -1e-9:
+            raise ValueError("corners: a corner radius is too large for its edges.")
+        if not tangent[0] <= self.start_x <= lengths[0] - tangent[1]:
+            raise ValueError("corners: the start line must lie on the straight part of the first edge.")
+
+        def arc(i: int) -> tuple[str, float, float]:
+            return (f"bend_{i}", radii[i] * abs(turn[i]), math.copysign(1.0 / radii[i], turn[i]))
+
+        pieces = [("bottom", lengths[0] - tangent[1] - self.start_x, 0.0)]
+        for i in range(1, n):
+            pieces += [arc(i), (f"edge_{i}", straight[i], 0.0)]
+        pieces += [arc(0), ("home", self.start_x - tangent[0], 0.0)]
+        return [piece for piece in pieces if piece[1] > 1e-9]
+
+    def check_clearance(self, spacing: float = 0.3) -> float:
+        """Smallest distance between the center line and its parts further than a bend away [m]; raises an error
+        when two parts of the track, with their curbs and guard rails, would overlap."""
+        line = self.center_line()
+        step = max(1, round(spacing / self.sample_spacing))
+        xy, s = line["xy"][::step], line["s"][::step]
+        lap = self.lap_length()
+        need = 2 * (self.track_width / 2 + self.curb_width + self.rail_clearance) + 0.5
+        diff = np.abs(s[:, None] - s[None, :])
+        along = np.minimum(diff, lap - diff)
+        dist = np.linalg.norm(xy[:, None] - xy[None, :], axis=-1)
+        far = along > math.pi * need
+        smallest = float(dist[far].min()) if far.any() else math.inf
+        if smallest < need:
+            raise ValueError(f"The track comes within {smallest:.2f} m of itself, it needs {need:.2f} m.")
+        return smallest
 
     def lap_length(self) -> float:
         """Length of one lap along the center line [m]."""
@@ -307,6 +393,8 @@ class LoopCourseCfg:
             return self.wave_count * self.wave_length
         if kind == "pillars":
             return (len(self.pillar_rows) - 1) * self.pillar_row_spacing + self.pillar_size
+        if kind == "lift":
+            return self.lift_count * self.lift_length
         raise ValueError(f"Unknown obstacle '{kind}', expected one of {OBSTACLE_KINDS}.")
 
     def obstacle_layout(self) -> list[tuple[str, float, float]]:
@@ -314,7 +402,7 @@ class LoopCourseCfg:
         segments = self.segments()
         starts = np.concatenate([[0.0], np.cumsum([length for _, length, _ in segments])])
         layout = []
-        for name, kinds in (("bottom", self.bottom_obstacles), ("top", self.top_obstacles)):
+        for name, kinds in self._straight_obstacles():
             if not kinds:
                 continue
             index = [n for n, _, _ in segments].index(name)
@@ -334,25 +422,75 @@ class LoopCourseCfg:
         return layout
 
     @property
+    def lift_pit_depth(self) -> float:
+        """Depth of the pit under a lift [m]: the slab, at its lowest, stays clear of its floor."""
+        return self.lift_amplitude + self.lift_thickness + 0.05
+
+    def lifts(self) -> list[dict[str, float]]:
+        """Every slab, in race order: ``x``, ``y`` [m] and ``yaw`` [rad] of the center of its part of the pit, that
+        part's ``length`` along the track and ``width`` across it [m], the ``slab_length`` [m] of the slab and its
+        ``offset`` along the track from that center [m] (the end slabs keep :attr:`lift_gap` from the pit walls, the
+        others :attr:`lift_seam` from each other), and its ``phase`` [rad]."""
+        line = self.center_line()
+        lap = self.lap_length()
+        heading = np.append(line["heading"], line["heading"][0] + 2 * math.pi)
+        width = self.track_width + 2 * self.obstacle_overhang
+        lifts = []
+        for kind, start, _ in self.obstacle_layout():
+            if kind != "lift":
+                continue
+            for k in range(self.lift_count):
+                s = start + (k + 0.5) * self.lift_length
+                x, y = self.offset_points(np.array([s]), np.zeros(1))[0]
+                yaw = float(np.interp(s, np.append(line["s"], lap), heading))
+                back = self.lift_gap if k == 0 else self.lift_seam / 2
+                front = self.lift_gap if k == self.lift_count - 1 else self.lift_seam / 2
+                lifts.append(
+                    {
+                        "x": float(x),
+                        "y": float(y),
+                        "yaw": yaw,
+                        "length": self.lift_length,
+                        "width": width,
+                        "slab_length": self.lift_length - back - front,
+                        "offset": (back - front) / 2,
+                        "phase": k * self.lift_phase,
+                    }
+                )
+        return lifts
+
+    def _straight_obstacles(self) -> list[tuple[str, tuple[str, ...]]]:
+        if self.straight_obstacles is not None:
+            return [(name, tuple(kinds)) for name, kinds in self.straight_obstacles]
+        return [("bottom", tuple(self.bottom_obstacles)), ("top", tuple(self.top_obstacles))]
+
+    @property
     def obstacles(self) -> tuple[str, ...]:
         """All obstacles in race order."""
-        return tuple(self.bottom_obstacles) + tuple(self.top_obstacles)
+        return tuple(kind for _, kinds in self._straight_obstacles() for kind in kinds)
 
     # ------------------------------------------------------------------------------------------------------------------
     # surfaces
 
     def zones(self) -> dict[str, tuple[float, float]]:
-        """``s`` range of the hairpin, the chicane and the two corners along one lap [m]."""
+        """``s`` range of every bend along one lap, by name (the three arcs of the chicane are one bend) [m]."""
         segments = self.segments()
         starts = np.concatenate([[0.0], np.cumsum([length for _, length, _ in segments])])
-        names = [n for n, _, _ in segments]
-        chicane = [i for i, n in enumerate(names) if n == "chicane"]
-        zones = {name: (starts[names.index(name)], starts[names.index(name) + 1]) for name in BENDS if name in names}
-        zones["chicane"] = (starts[chicane[0]], starts[chicane[-1] + 1])
+        zones: dict[str, tuple[float, float]] = {}
+        for i, (name, _, curvature) in enumerate(segments):
+            if curvature != 0.0:
+                zones[name] = (zones[name][0] if name in zones else starts[i], starts[i + 1])
         return zones
 
     def bounds(self) -> tuple[float, float, float, float]:
         """``(x_min, x_max, y_min, y_max)`` of the ground with its surfaces, without the border [m]."""
+        if self.corners is not None:
+            # from the center line, on the 10 cm grid of the height field
+            xy = self.center_line()["xy"]
+            pad = self.track_width / 2 + self.curb_width + self.rail_clearance + self.margin
+            low = np.floor((xy.min(axis=0) - pad) / self.horizontal_scale) * self.horizontal_scale
+            high = np.ceil((xy.max(axis=0) + pad) / self.horizontal_scale) * self.horizontal_scale
+            return (float(low[0]), float(high[0]), float(low[1]), float(high[1]))
         outer = self.turn_radius + self.track_width / 2 + self.curb_width + self.rail_clearance + self.margin
         return (-outer, self.straight_length + outer, self.turn_radius - outer, self.turn_radius + outer)
 

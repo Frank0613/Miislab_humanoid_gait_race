@@ -26,7 +26,7 @@ from isaaclab.terrains.height_field.utils import convert_height_field_to_mesh
 from isaaclab.terrains.trimesh.utils import make_border
 from isaaclab.utils import configclass
 
-from .loop_course import BENDS, GRASS, MUD, OBSTACLE, SAND, TRACK, LoopCourseCfg
+from .loop_course import GRASS, MUD, OBSTACLE, SAND, TRACK, LoopCourseCfg
 
 # colors of the ground [0-255]
 COLORS = {
@@ -60,11 +60,11 @@ def _locate(course: LoopCourseCfg, x: np.ndarray, y: np.ndarray) -> dict[str, np
 
 def _classify(course: LoopCourseCfg, where: dict[str, np.ndarray]) -> np.ndarray:
     """Surface of every point, from its place along the center line."""
-    names = [name for name, _, _ in course.segments()]
-    segment_name = np.array(names)[where["segment"]]
-    hairpin = segment_name == "hairpin"
-    chicane = segment_name == "chicane"
-    bend = np.isin(segment_name, BENDS)
+    segments = course.segments()
+    segment_name = np.array([name for name, _, _ in segments])[where["segment"]]
+    hairpin = np.isin(segment_name, course.sand_segments)
+    chicane = np.isin(segment_name, course.mud_segments)
+    bend = np.array([curvature != 0.0 for _, _, curvature in segments])[where["segment"]]
     d, half = where["d"], course.track_width / 2
     surface = np.full(d.shape, GRASS)
     surface[np.abs(d) <= half] = TRACK
@@ -192,9 +192,7 @@ def build_markings(course: LoopCourseCfg) -> trimesh.Trimesh:
         begin = max(begin, b)
 
     # curbs in the bends, in 1 m blocks
-    zones = course.zones()
-    for name in BENDS:
-        s0, s1 = zones[name]
+    for s0, s1 in course.zones().values():
         edges = np.arange(np.ceil(s0), s1, 1.0)
         edges = np.unique(np.concatenate([[s0], edges, [s1]]))
         for a, b in zip(edges[:-1], edges[1:], strict=True):
@@ -254,16 +252,25 @@ def _obstacle(kind: str, u: np.ndarray, v: np.ndarray, length: float, course: Lo
         amplitude = lerp(course.wave_amplitude_range)
         return amplitude * 0.5 * (1.0 - np.cos(2 * np.pi * u / course.wave_length))
     if kind == "pillars":
-        # rows of square pillars on the flat track, each row centered on it
+        # rows of square pillars on the flat track, each row centered on it but those with a pillar on the center line
         d = v - (course.track_width / 2 + course.obstacle_overhang)
         size, pitch = course.pillar_size, course.pillar_size + course.pillar_gap
         heights = np.zeros_like(u)
+        odd_rows = 0
         for row, count in enumerate(course.pillar_rows):
             near_row = np.abs(u - size / 2 - row * course.pillar_row_spacing) < size / 2
+            # off the center line, alternately to the left and to the right
+            shift = 0.0
+            if count % 2 == 1:
+                shift = course.pillar_offset * (1 if odd_rows % 2 == 0 else -1)
+                odd_rows += 1
             for k in range(count):
-                center = (k - (count - 1) / 2) * pitch
+                center = (k - (count - 1) / 2) * pitch + shift
                 heights[near_row & (np.abs(d - center) < size / 2)] = course.pillar_height
         return heights
+    if kind == "lift":
+        # the pit of the moving slab, spawned by the race environment
+        return np.full_like(u, -course.lift_pit_depth)
     raise ValueError(f"Unknown obstacle '{kind}'.")
 
 
