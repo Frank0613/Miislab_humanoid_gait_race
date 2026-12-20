@@ -35,7 +35,8 @@ switch between the follow camera and your own camera. The result of every group 
 Without a Kit window (``--viz newton``, no visualizer) or with ``--auto``, the races run one after the other.
 
 Checkpoints on the command line race instead of the schedule, ``--rounds`` times. ``--task`` picks the race:
-``final`` (a lap of the loop course with bends, sand, mud and obstacles, the default), ``final-straight`` (the
+``final`` or ``final-test`` (a lap of the loop course with bends, sand, mud and obstacles, the default),
+``final-v1``, ``final-v2``, ``final-v3`` (the race loops, easy to hard, each of its own shape), ``final-straight`` (the
 100 m straight course with obstacles), ``midterm`` (the straight course without obstacles), ``midterm-plus`` (rough
 ground all the way, no stairs) or any task id.
 
@@ -57,7 +58,11 @@ import sys
 import tempfile
 
 RACE_TASKS = {
-    "final": "Miislab-Humanoid-Gait-Rl-G1-Race-Final",
+    "final": "Miislab-Humanoid-Gait-Rl-G1-Race-Final-Test",
+    "final-test": "Miislab-Humanoid-Gait-Rl-G1-Race-Final-Test",
+    "final-v1": "Miislab-Humanoid-Gait-Rl-G1-Race-Final-V1",
+    "final-v2": "Miislab-Humanoid-Gait-Rl-G1-Race-Final-V2",
+    "final-v3": "Miislab-Humanoid-Gait-Rl-G1-Race-Final-V3",
     "final-straight": "Miislab-Humanoid-Gait-Rl-G1-Race-Final-Straight",
     "midterm": "Miislab-Humanoid-Gait-Rl-G1-Race-Midterm",
     "midterm-plus": "Miislab-Humanoid-Gait-Rl-G1-Race-Midterm-Plus",
@@ -100,7 +105,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--task",
         type=str,
         default=None,
-        help="Race task: final (loop), final-straight, midterm (flat), midterm-plus (rough ground) or a task id. "
+        help="Race task: final / final-test (loop), final-v1 / final-v2 / final-v3 (race loops, easy to hard), "
+        "final-straight, midterm (flat), midterm-plus (rough ground) or a task id. "
         "Default: the schedule's task, else final.",
     )
     parser.add_argument("--agent", type=str, default=None, help="Agent configuration entry point.")

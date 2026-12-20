@@ -24,17 +24,23 @@ gym.register(
 )
 
 # races of trained policies on a fenced track, see scripts/race.py
-# final: obstacles along the track, as the training terrain
-gym.register(
-    id="Miislab-Humanoid-Gait-Rl-G1-Race-Final",
-    entry_point=f"{__name__}.race_loop_env:HumanoidGaitLoopRaceEnv",
-    disable_env_checker=True,
-    kwargs={
-        "env_cfg_entry_point": f"{__name__}.race_env_cfg:HumanoidGaitLoopRaceEnvCfg",
-        "default_agent": "skrl",
-        "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
-    },
-)
+# final test course, given to the students, and the three race courses: V1 easy, V2 medium, V3 hard
+for suffix, cfg_name in (
+    ("Test", "HumanoidGaitLoopRaceEnvCfg"),
+    ("V1", "HumanoidGaitLoopRaceV1EnvCfg"),
+    ("V2", "HumanoidGaitLoopRaceV2EnvCfg"),
+    ("V3", "HumanoidGaitLoopRaceV3EnvCfg"),
+):
+    gym.register(
+        id=f"Miislab-Humanoid-Gait-Rl-G1-Race-Final-{suffix}",
+        entry_point=f"{__name__}.race_loop_env:HumanoidGaitLoopRaceEnv",
+        disable_env_checker=True,
+        kwargs={
+            "env_cfg_entry_point": f"{__name__}.race_env_cfg:{cfg_name}",
+            "default_agent": "skrl",
+            "skrl_cfg_entry_point": f"{agents.__name__}:skrl_ppo_cfg.yaml",
+        },
+    )
 
 gym.register(
     id="Miislab-Humanoid-Gait-Rl-G1-Race-Final-Straight",

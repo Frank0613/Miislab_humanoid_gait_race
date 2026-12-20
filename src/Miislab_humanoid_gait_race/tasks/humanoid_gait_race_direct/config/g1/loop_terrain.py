@@ -26,7 +26,7 @@ from isaaclab.terrains.height_field.utils import convert_height_field_to_mesh
 from isaaclab.terrains.trimesh.utils import make_border
 from isaaclab.utils import configclass
 
-from .loop_course import BENDS, GRASS, MUD, OBSTACLE, SAND, TRACK, LoopCourseCfg
+from .loop_course import GRASS, MUD, OBSTACLE, SAND, TRACK, LoopCourseCfg
 
 # colors of the ground [0-255]
 COLORS = {
@@ -60,11 +60,11 @@ def _locate(course: LoopCourseCfg, x: np.ndarray, y: np.ndarray) -> dict[str, np
 
 def _classify(course: LoopCourseCfg, where: dict[str, np.ndarray]) -> np.ndarray:
     """Surface of every point, from its place along the center line."""
-    names = [name for name, _, _ in course.segments()]
-    segment_name = np.array(names)[where["segment"]]
-    hairpin = segment_name == "hairpin"
-    chicane = segment_name == "chicane"
-    bend = np.isin(segment_name, BENDS)
+    segments = course.segments()
+    segment_name = np.array([name for name, _, _ in segments])[where["segment"]]
+    hairpin = np.isin(segment_name, course.sand_segments)
+    chicane = np.isin(segment_name, course.mud_segments)
+    bend = np.array([curvature != 0.0 for _, _, curvature in segments])[where["segment"]]
     d, half = where["d"], course.track_width / 2
     surface = np.full(d.shape, GRASS)
     surface[np.abs(d) <= half] = TRACK
@@ -192,9 +192,7 @@ def build_markings(course: LoopCourseCfg) -> trimesh.Trimesh:
         begin = max(begin, b)
 
     # curbs in the bends, in 1 m blocks
-    zones = course.zones()
-    for name in BENDS:
-        s0, s1 = zones[name]
+    for s0, s1 in course.zones().values():
         edges = np.arange(np.ceil(s0), s1, 1.0)
         edges = np.unique(np.concatenate([[s0], edges, [s1]]))
         for a, b in zip(edges[:-1], edges[1:], strict=True):

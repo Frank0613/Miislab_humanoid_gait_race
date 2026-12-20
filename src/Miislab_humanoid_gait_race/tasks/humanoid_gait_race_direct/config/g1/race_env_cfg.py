@@ -176,8 +176,8 @@ class HumanoidGaitLoopRaceEnvCfg(HumanoidGaitRaceTrackEnvCfg):
     center line, so the bends test how well a policy follows yaw-rate commands while walking.
     """
 
-    # one lap is about 113 m: about 2 minutes at the commanded 1 m/s, with time to spare for the obstacles
-    episode_length_s = 300.0
+    # race time limit of every loop course [s]; robots not back at the line by then are ranked by distance
+    episode_length_s = 200.0
 
     scene: HumanoidGaitLoopRaceSceneCfg = HumanoidGaitLoopRaceSceneCfg(
         num_envs=2, env_spacing=2.5, replicate_physics=True
@@ -214,3 +214,144 @@ class HumanoidGaitLoopRaceEnvCfg(HumanoidGaitRaceTrackEnvCfg):
         super().__post_init__()
         # overview of the whole loop from the south
         self.sim.default_visualizer_cfg = VisualizerCfg(eye=(18.0, -28.0, 30.0), lookat=(18.0, 6.0, 0.0))
+
+
+def _overview(course: LoopCourseCfg) -> VisualizerCfg:
+    """Camera over the whole loop, from the south."""
+    x_min, x_max, y_min, y_max = course.bounds()
+    cx, cy = (x_min + x_max) / 2, (y_min + y_max) / 2
+    size = max(x_max - x_min, y_max - y_min)
+    return VisualizerCfg(eye=(cx, y_min - 0.5 * size, 0.8 * size), lookat=(cx, cy, 0.0))
+
+
+# race loops: obstacles longer than on the test course and on most straights, about half of the lap
+_LONG_OBSTACLES = {
+    "flat_margin": 1.5,
+    "rough_length": 5.5,
+    "wave_count": 4,
+    "box_count": 12,
+    "stair_count": 5,
+    "slope_length": 2.0,
+}
+
+
+@configclass
+class HumanoidGaitLoopRaceV1EnvCfg(HumanoidGaitLoopRaceEnvCfg):
+    """Final race V1 (easy): a five-sided loop with a right-angle corner, obstacles on every straight."""
+
+    course: LoopCourseCfg = LoopCourseCfg(
+        corners=((0.0, 0.0, 4.0), (46.0, 0.0, 2.0), (46.0, 16.0, 5.0), (20.0, 26.0, 5.0), (-6.0, 14.0, 4.0)),
+        straight_obstacles=(
+            ("bottom", ("slope", "wave", "pillars", "rough")),
+            ("edge_1", ("rough",)),
+            ("edge_2", ("stairs_up", "boxes", "wave")),
+            ("edge_3", ("rough", "wave", "boxes")),
+            ("edge_4", ("boxes",)),
+        ),
+        sand_segments=("bend_2",),
+        mud_segments=("bend_4",),
+        difficulty=0.4,
+        seed=1,
+        sand_friction=0.45,
+        **_LONG_OBSTACLES,
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.sim.default_visualizer_cfg = _overview(self.course)
+
+
+@configclass
+class HumanoidGaitLoopRaceV2EnvCfg(HumanoidGaitLoopRaceEnvCfg):
+    """Final race V2 (medium): a right-angle corner, tight bends and an S bend turning right through mud, higher
+    obstacles, four rows of pillars, slipperier sand and mud."""
+
+    course: LoopCourseCfg = LoopCourseCfg(
+        corners=(
+            (0.0, 0.0, 3.5),
+            (42.0, 0.0, 2.0),
+            (42.0, 20.0, 3.5),
+            (28.0, 26.0, 3.0),
+            (22.0, 16.0, 3.0),
+            (10.0, 24.0, 3.5),
+            (-6.0, 14.0, 3.5),
+        ),
+        straight_obstacles=(
+            ("bottom", ("slope", "wave", "pillars", "rough")),
+            ("edge_1", ("boxes",)),
+            ("edge_2", ("rough",)),
+            ("edge_4", ("boxes",)),
+            ("edge_5", ("rough", "stairs_up")),
+            ("edge_6", ("stairs_up",)),
+        ),
+        sand_segments=("bend_2",),
+        mud_segments=("bend_3", "bend_4"),
+        difficulty=0.6,
+        seed=2,
+        rough_noise_range=(0.02, 0.18),
+        stair_height_range=(0.05, 0.25),
+        box_height_range=(0.05, 0.35),
+        slope_range=(0.0, 0.45),
+        wave_amplitude_range=(0.04, 0.3),
+        pillar_rows=(2, 1, 2, 1),
+        pillar_gap=0.9,
+        sand_friction=0.4,
+        sand_solref=(0.05, 1.0),
+        mud_friction=0.25,
+        **_LONG_OBSTACLES,
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.sim.default_visualizer_cfg = _overview(self.course)
+
+
+@configclass
+class HumanoidGaitLoopRaceV3EnvCfg(HumanoidGaitLoopRaceEnvCfg):
+    """Final race V3 (hard): a long loop of tight bends, three of them to the right, the hardest obstacles, five rows
+    of pillars, sand and mud over two bends each. Not every policy is expected to finish: the distance counts."""
+
+    episode_length_s = 250.0
+
+    course: LoopCourseCfg = LoopCourseCfg(
+        corners=(
+            (0.0, 0.0, 3.0),
+            (36.0, 0.0, 3.0),
+            (36.0, 10.0, 3.0),
+            (22.0, 10.0, 2.5),
+            (22.0, 18.0, 3.0),
+            (44.0, 18.0, 3.0),
+            (44.0, 30.0, 3.0),
+            (10.0, 30.0, 3.0),
+            (14.0, 20.0, 3.0),
+            (-6.0, 14.0, 3.0),
+        ),
+        straight_obstacles=(
+            ("bottom", ("slope", "wave", "pillars")),
+            ("edge_2", ("boxes",)),
+            ("edge_4", ("rough", "boxes")),
+            ("edge_6", ("stairs_up", "wave")),
+            ("edge_8", ("boxes", "rough")),
+            ("edge_9", ("rough",)),
+        ),
+        sand_segments=("bend_5", "bend_6"),
+        mud_segments=("bend_7", "bend_8"),
+        difficulty=1.0,
+        seed=3,
+        rough_noise_range=(0.02, 0.22),
+        stair_height_range=(0.05, 0.28),
+        box_height_range=(0.05, 0.4),
+        slope_range=(0.0, 0.5),
+        wave_amplitude_range=(0.04, 0.35),
+        pillar_rows=(2, 1, 2, 1, 2),
+        pillar_gap=0.8,
+        sand_friction=0.35,
+        sand_solref=(0.05, 1.0),
+        mud_friction=0.2,
+        mud_solref=(0.05, 1.0),
+        **_LONG_OBSTACLES,
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.sim.default_visualizer_cfg = _overview(self.course)

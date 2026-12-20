@@ -4,7 +4,8 @@ An installable downstream Isaac Lab task package with a standard uv `src` layout
 
 The registered tasks are:
 - `Miislab-Humanoid-Gait-Race-G1-Direct-v1`: velocity-tracking locomotion on rough terrain, used for training
-- `Miislab-Humanoid-Gait-Rl-G1-Race-Final`: final race, one lap of a loop with bends, sand, mud and obstacles, see [Race](#race)
+- `Miislab-Humanoid-Gait-Rl-G1-Race-Final-Test`: final test course, one lap of a loop with bends, sand, mud and obstacles, see [Race](#race)
+- `Miislab-Humanoid-Gait-Rl-G1-Race-Final-V1` / `-V2` / `-V3`: final race courses, easy / medium / hard, each its own shape
 - `Miislab-Humanoid-Gait-Rl-G1-Race-Final-Straight`: the former final, 100 m straight with obstacles
 - `Miislab-Humanoid-Gait-Rl-G1-Race-Midterm`: 100 m straight, flat
 - `Miislab-Humanoid-Gait-Rl-G1-Race-Midterm-Plus`: 100 m straight, rough ground (bumps up to 20 cm), no stairs
@@ -51,12 +52,15 @@ One G1 per checkpoint. Name label above each robot = checkpoint file name.
 
 | Task (`--task`) | Track | Time limit |
 | --- | --- | --- |
-| `final` (default) | loop, 137 m per lap, see below | 300 s |
+| `final` / `final-test` (default) | loop, 137 m per lap, see below | 200 s |
+| `final-v1` | easy: 5 left bends incl. a right-angle corner (R 2 m), 130 m, obstacles over half the lap, difficulty 0.4 | 200 s |
+| `final-v2` | medium: 7 bends (R 2-3.5 m) incl. a right-angle corner and a right-hand S bend in mud, 132 m, difficulty 0.6 | 200 s |
+| `final-v3` | hard: 10 tight bends (R 2.5-3 m), 3 to the right, 169 m, difficulty 1.0 | 250 s |
 | `final-straight` | 100 m straight: rough, stairs up, boxes, stairs down, slope | 60 s |
 | `midterm` | 100 m straight, flat | 60 s |
 | `midterm-plus` | 100 m straight, rough all the way (bumps 2-20 cm), no stairs | 60 s |
 
-### Final: loop course
+### Final: loop course (`final-test`)
 
 ```
  ┌─────── S chicane (mud) ←── boxes ← stair bridge ← rough ←──── top straight ────┐
@@ -142,7 +146,7 @@ Round 1 - Group 1
 | `--models_dir` | `models` | folder for bare names |
 | `--results_dir` | `results` | results folder |
 | `--auto` | off | no keys, races run back to back |
-| `--task` | schedule's `task`, else `final` | `final` / `final-straight` / `midterm` / `midterm-plus` |
+| `--task` | schedule's `task`, else `final` | `final` (= `final-test`) / `final-v1` / `final-v2` / `final-v3` / `final-straight` / `midterm` / `midterm-plus` |
 | `--time_limit` | per task | seconds per race |
 | `--laps` | 1 | laps of the loop (final) |
 | `--speed` | 1.0 | forward command [m/s] |

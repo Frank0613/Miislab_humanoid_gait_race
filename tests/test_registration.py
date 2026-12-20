@@ -18,9 +18,24 @@ def test_task_registrations():
             "env_cfg_entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.env_cfg:HumanoidGaitRaceEnvCfg",
             "default_agent": "skrl",
         },
-        "Miislab-Humanoid-Gait-Rl-G1-Race-Final": {
+        "Miislab-Humanoid-Gait-Rl-G1-Race-Final-Test": {
             "entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_loop_env:HumanoidGaitLoopRaceEnv",
             "env_cfg_entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_env_cfg:HumanoidGaitLoopRaceEnvCfg",
+            "default_agent": "skrl",
+        },
+        "Miislab-Humanoid-Gait-Rl-G1-Race-Final-V1": {
+            "entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_loop_env:HumanoidGaitLoopRaceEnv",
+            "env_cfg_entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_env_cfg:HumanoidGaitLoopRaceV1EnvCfg",
+            "default_agent": "skrl",
+        },
+        "Miislab-Humanoid-Gait-Rl-G1-Race-Final-V2": {
+            "entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_loop_env:HumanoidGaitLoopRaceEnv",
+            "env_cfg_entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_env_cfg:HumanoidGaitLoopRaceV2EnvCfg",
+            "default_agent": "skrl",
+        },
+        "Miislab-Humanoid-Gait-Rl-G1-Race-Final-V3": {
+            "entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_loop_env:HumanoidGaitLoopRaceEnv",
+            "env_cfg_entry_point": "Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1.race_env_cfg:HumanoidGaitLoopRaceV3EnvCfg",
             "default_agent": "skrl",
         },
         "Miislab-Humanoid-Gait-Rl-G1-Race-Final-Straight": {
@@ -46,3 +61,21 @@ def test_task_registrations():
         assert spec.kwargs["env_cfg_entry_point"] == expected_values["env_cfg_entry_point"]
         if "default_agent" in expected_values:
             assert spec.kwargs["default_agent"] == expected_values["default_agent"]
+
+
+def test_loop_courses():
+    """Every loop course closes, fits its obstacles and does not run into itself."""
+    from Miislab_humanoid_gait_race.tasks.humanoid_gait_race_direct.config.g1 import race_env_cfg
+
+    for cfg_class in (
+        race_env_cfg.HumanoidGaitLoopRaceEnvCfg,
+        race_env_cfg.HumanoidGaitLoopRaceV1EnvCfg,
+        race_env_cfg.HumanoidGaitLoopRaceV2EnvCfg,
+        race_env_cfg.HumanoidGaitLoopRaceV3EnvCfg,
+    ):
+        course = cfg_class().course
+        course.center_line()
+        course.obstacle_layout()
+        course.check_clearance()
+        names = {name for name, _, _ in course.segments()}
+        assert set(course.sand_segments) <= names and set(course.mud_segments) <= names
