@@ -23,11 +23,10 @@ import numpy as np
 import isaaclab.sim as sim_utils
 from isaaclab.sim.utils import clone, get_current_stage
 from isaaclab.utils import configclass
-from isaaclab.utils.assets import retrieve_file_path
 
 from .loop_course import LoopCourseCfg
 from .loop_terrain import build_markings, build_surfaces
-from .race_track import BLACK, FENCE_USD_PATH, GRAY, RED, WHITE, _Builder, add_fence
+from .race_track import BLACK, GRAY, RED, WHITE, _Builder, add_fence
 
 if TYPE_CHECKING:
     from pxr import Usd
@@ -115,17 +114,9 @@ def _spawn_solid_floor(stage: Usd.Stage, root: str, cfg: LoopTrackCfg, holes: li
 
 def _spawn_fences(stage: Usd.Stage, root: str, cfg: LoopTrackCfg):
     """Guard rails inside and outside the loop, in straight pieces along the bends."""
-    fence_usd_path = retrieve_file_path(cfg.fence_usd_path)
     for i, (x, y, yaw, length) in enumerate(cfg.course.rail_pieces(cfg.fence_length)):
         orientation = (0.0, 0.0, math.sin(yaw / 2), math.cos(yaw / 2))
-        add_fence(
-            stage,
-            f"{root}/Fences/fence_{i}",
-            fence_usd_path,
-            (x, y, 0.0),
-            orientation,
-            (length / cfg.fence_length, 1, 1),
-        )
+        add_fence(stage, f"{root}/Fences/fence_{i}", length, (x, y, 0.0), orientation)
 
 
 def _spawn_gantry(builder: _Builder, cfg: LoopTrackCfg):
@@ -216,11 +207,8 @@ class LoopTrackCfg(sim_utils.SpawnerCfg):
     """The solid floor reaches this far past the course bounds, and its low parts this far past the sand and the
     mud [m]."""
 
-    fence_usd_path: str = FENCE_USD_PATH
-    """USD file of one guard-rail segment, centered on its origin along x."""
-
     fence_length: float = 2.786
-    """Length of one guard-rail segment along x [m]; shorter pieces in the bends are scaled down along x."""
+    """Longest guard-rail piece [m]; the rails along the bends are cut into shorter pieces."""
 
     gantry: bool = True
     """Draw the gantry over the start line."""

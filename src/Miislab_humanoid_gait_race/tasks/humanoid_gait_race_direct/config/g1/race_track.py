@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING
 import isaaclab.sim as sim_utils
 from isaaclab.sim.utils import clone, get_current_stage
 from isaaclab.utils import configclass
-from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR, retrieve_file_path
 
 from .race_course import RaceCourseCfg
 from .race_labels import PIXEL_FONT
@@ -26,9 +25,10 @@ from .race_labels import PIXEL_FONT
 if TYPE_CHECKING:
     from pxr import Usd
 
-# SimReady yellow guard rail, 2.79 m long (x), 0.25 m wide (y) and 1.01 m tall (z), origin at its center on the
-# ground. ``payloads/base.usda`` holds its mesh, material and collider without the asset's physics variants.
-FENCE_USD_PATH = f"{ISAAC_NUCLEUS_DIR}/SimReady/Industrial/Warehouse/Barriers/Rail_Guard_A09/payloads/base.usda"
+# guard rails: plain boxes, 0.25 m thick and 1.5 m tall
+FENCE_THICKNESS = 0.25
+FENCE_HEIGHT = 1.5
+FENCE_COLOR = (0.8, 0.8, 0.82)
 
 WHITE = (0.95, 0.95, 0.95)
 BLACK = (0.05, 0.05, 0.05)
@@ -114,46 +114,34 @@ class _Builder:
                     self.box(group, color, (center[0], center[1] + u, center[2] + v), (size[0], du, dv))
 
 
-def add_fence(stage: Usd.Stage, path: str, fence_usd_path: str, translation, orientation=None, scale=None):
-    """One guard rail at ``path``, as a hidden static collider and a visual-only copy.
+def add_fence(stage: Usd.Stage, path: str, length: float, translation, orientation=None):
+    """One guard rail at ``path``: a box ``length`` long along its x axis, standing on the ground at ``translation``,
+    drawn and a static collider (no rigid body, so it is attached to the world)."""
+    from pxr import Gf, UsdGeom, UsdPhysics, Vt  # noqa: PLC0415
 
-    Newton hides the colliders of a body that has visual-only shapes, and the static world carries the arch and
-    the gantry, so the rails are drawn from separate visual copies.
-    """
-    from pxr import Usd, UsdGeom, UsdPhysics  # noqa: PLC0415
-
-    root, name = path.rsplit("/", 1)
-    for kind in ("collider", "visual"):
-        fence = stage.DefinePrim(f"{root}/{kind}/{name}", "Xform")
-        fence.GetReferences().AddReference(fence_usd_path)
-        sim_utils.standardize_xform_ops(fence, translation=translation, orientation=orientation, scale=scale)
-        if kind == "collider":
-            # static collider: no rigid body, so it is attached to the world, and not drawn
-            UsdGeom.Imageable(fence).CreatePurposeAttr(UsdGeom.Tokens.guide)
-            for prim in Usd.PrimRange(fence):
-                if prim.HasAPI(UsdPhysics.RigidBodyAPI):
-                    prim.RemoveAPI(UsdPhysics.RigidBodyAPI)
-        else:
-            # visual-only: open the instances so their physics schemas can be removed
-            for prim in [prim for prim in Usd.PrimRange(fence) if prim.IsInstance()]:
-                prim.SetInstanceable(False)
-            for prim in Usd.PrimRange(fence):
-                for api in (UsdPhysics.RigidBodyAPI, UsdPhysics.CollisionAPI, UsdPhysics.MassAPI):
-                    if prim.HasAPI(api):
-                        prim.RemoveAPI(api)
+    cube = UsdGeom.Cube.Define(stage, path)
+    cube.CreateSizeAttr(1.0)
+    cube.CreateDisplayColorAttr(Vt.Vec3fArray([Gf.Vec3f(*FENCE_COLOR)]))
+    x, y, z = translation
+    sim_utils.standardize_xform_ops(
+        cube.GetPrim(),
+        translation=(x, y, z + FENCE_HEIGHT / 2),
+        orientation=orientation,
+        scale=(length, FENCE_THICKNESS, FENCE_HEIGHT),
+    )
+    UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
 
 
 def _spawn_fences(stage: Usd.Stage, root: str, cfg: RaceTrackCfg):
     """Guard rails along the lane lines."""
     course = cfg.course
-    fence_usd_path = retrieve_file_path(cfg.fence_usd_path)
     x_begin, x_end = -course.run_up, course.track_length + course.run_out
     num_segments = max(1, math.ceil((x_end - x_begin) / cfg.fence_length))
     for row in range(course.num_lanes + 1):
         y = row * course.lane_width - course.width() / 2
         for seg in range(num_segments):
             x = x_begin + (seg + 0.5) * cfg.fence_length
-            add_fence(stage, f"{root}/Fences/row_{row}_fence_{seg}", fence_usd_path, (x, y, 0.0))
+            add_fence(stage, f"{root}/Fences/row_{row}_fence_{seg}", cfg.fence_length, (x, y, 0.0))
 
 
 def _spawn_grass(builder: _Builder, cfg: RaceTrackCfg):
@@ -272,9 +260,6 @@ class RaceTrackCfg(sim_utils.SpawnerCfg):
 
     course: RaceCourseCfg = RaceCourseCfg()
     """Course geometry. The race environment replaces it with its own :attr:`course`."""
-
-    fence_usd_path: str = FENCE_USD_PATH
-    """USD file of one guard-rail segment, centered on its origin along x."""
 
     fence_length: float = 2.786
     """Length of one guard-rail segment along x [m]."""
