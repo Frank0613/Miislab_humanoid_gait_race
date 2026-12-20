@@ -28,7 +28,7 @@ import numpy as np
 
 from isaaclab.utils import configclass
 
-OBSTACLE_KINDS = ("rough", "stairs_up", "stairs_down", "boxes", "slope", "wave", "pillars")
+OBSTACLE_KINDS = ("rough", "stairs_up", "stairs_down", "boxes", "slope", "wave", "pillars", "lift")
 
 # surface types of the ground, see LoopCourseCfg.surface()
 GRASS, TRACK, OBSTACLE, SAND, MUD = range(5)
@@ -130,6 +130,23 @@ class LoopCourseCfg:
     """Gap between two pillars of a row [m]."""
     pillar_row_spacing: float = 2.0
     """Distance between two rows, center to center [m]."""
+    # lift: slabs of the track in a row, rising and sinking all race long in a pit; not scaled by the difficulty
+    lift_count: int = 1
+    """Number of slabs in a row along the track."""
+    lift_length: float = 2.0
+    """Length of one slab's part of the pit along the track [m]; the slabs span the track and the overhangs."""
+    lift_amplitude: float = 0.1
+    """The top of the slab moves this far above and below the track [m]."""
+    lift_period: float = 2.0
+    """Time of one rise and fall [s]; the slabs start flush with the track when the race starts."""
+    lift_phase: float = math.pi
+    """Phase between neighboring slabs [rad]: pi makes them alternate, one up while the next is down."""
+    lift_thickness: float = 0.2
+    """Thickness of the slab [m]."""
+    lift_gap: float = 0.1
+    """Gap between the slabs and the walls of their pit [m]."""
+    lift_seam: float = 0.05
+    """Gap between two neighboring slabs [m]."""
 
     # surfaces: sand on the hairpin, mud on the chicane, both on the track
     sand_segments: tuple[str, ...] = ("hairpin",)
@@ -372,6 +389,8 @@ class LoopCourseCfg:
             return self.wave_count * self.wave_length
         if kind == "pillars":
             return (len(self.pillar_rows) - 1) * self.pillar_row_spacing + self.pillar_size
+        if kind == "lift":
+            return self.lift_count * self.lift_length
         raise ValueError(f"Unknown obstacle '{kind}', expected one of {OBSTACLE_KINDS}.")
 
     def obstacle_layout(self) -> list[tuple[str, float, float]]:
@@ -397,6 +416,44 @@ class LoopCourseCfg:
                 layout.append((kind, s, kind_length))
                 s += kind_length + gap
         return layout
+
+    @property
+    def lift_pit_depth(self) -> float:
+        """Depth of the pit under a lift [m]: the slab, at its lowest, stays clear of its floor."""
+        return self.lift_amplitude + self.lift_thickness + 0.05
+
+    def lifts(self) -> list[dict[str, float]]:
+        """Every slab, in race order: ``x``, ``y`` [m] and ``yaw`` [rad] of the center of its part of the pit, that
+        part's ``length`` along the track and ``width`` across it [m], the ``slab_length`` [m] of the slab and its
+        ``offset`` along the track from that center [m] (the end slabs keep :attr:`lift_gap` from the pit walls, the
+        others :attr:`lift_seam` from each other), and its ``phase`` [rad]."""
+        line = self.center_line()
+        lap = self.lap_length()
+        heading = np.append(line["heading"], line["heading"][0] + 2 * math.pi)
+        width = self.track_width + 2 * self.obstacle_overhang
+        lifts = []
+        for kind, start, _ in self.obstacle_layout():
+            if kind != "lift":
+                continue
+            for k in range(self.lift_count):
+                s = start + (k + 0.5) * self.lift_length
+                x, y = self.offset_points(np.array([s]), np.zeros(1))[0]
+                yaw = float(np.interp(s, np.append(line["s"], lap), heading))
+                back = self.lift_gap if k == 0 else self.lift_seam / 2
+                front = self.lift_gap if k == self.lift_count - 1 else self.lift_seam / 2
+                lifts.append(
+                    {
+                        "x": float(x),
+                        "y": float(y),
+                        "yaw": yaw,
+                        "length": self.lift_length,
+                        "width": width,
+                        "slab_length": self.lift_length - back - front,
+                        "offset": (back - front) / 2,
+                        "phase": k * self.lift_phase,
+                    }
+                )
+        return lifts
 
     def _straight_obstacles(self) -> list[tuple[str, tuple[str, ...]]]:
         if self.straight_obstacles is not None:

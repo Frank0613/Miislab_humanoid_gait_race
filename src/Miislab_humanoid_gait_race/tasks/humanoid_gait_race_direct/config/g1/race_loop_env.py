@@ -16,6 +16,7 @@ from scipy.spatial import cKDTree
 from isaaclab.utils.math import wrap_to_pi
 
 from .env import HumanoidGaitRaceEnv
+from .loop_track import lift_cfg
 from .race_env import HumanoidGaitRaceTrackEnv
 from .race_labels import RaceLabels
 
@@ -36,6 +37,8 @@ class HumanoidGaitLoopRaceEnv(HumanoidGaitRaceTrackEnv):
       center line's curvature times the forward command. A robot facing more than ``turn_in_place_angle`` away
       from that point, or more than ``rail_turn_angle`` next to a guard rail, turns in place,
     * progress is measured along the center line; a robot finishes when it has run ``laps`` laps,
+    * a lift is a row of slabs of the track that rise and sink all race long, neighbors out of step, in step for
+      every robot; the height scan sees each slab where it is,
     * a robot that falls is not reset and races on, as in the straight race (``out_on_fall`` puts it out instead),
     * a robot whose simulation blows up (NaN) is out of the race,
     * the race ends when every robot has finished or is out, or after ``episode_length_s``. Finishers are ranked by
@@ -49,7 +52,11 @@ class HumanoidGaitLoopRaceEnv(HumanoidGaitRaceTrackEnv):
         cfg.course.num_lanes = cfg.scene.num_envs
         cfg.scene.terrain.terrain_generator.course = cfg.course
         cfg.scene.race_track.spawn.course = cfg.course
+        lifts = cfg.course.lifts()
+        for i in range(len(lifts)):
+            setattr(cfg.scene, f"lift_{i}", lift_cfg(cfg.course, i))
         HumanoidGaitRaceEnv.__init__(self, cfg, render_mode, **kwargs)
+        self._setup_lifts(lifts)
         course = self.cfg.course
         self.track_length = course.track_length
         self._lap_length = course.lap_length()
@@ -107,6 +114,58 @@ class HumanoidGaitLoopRaceEnv(HumanoidGaitRaceTrackEnv):
         # follow camera: (look-at x, look-at y, distance) [m], None until the first step
         self._camera: tuple[float, float, float] | None = None
         self.camera_follow = self.cfg.camera_follow
+
+    # ------------------------------------------------------------------------------------------------------------------
+    # lifts
+
+    def _setup_lifts(self, lifts: list[dict[str, float]]):
+        self._lifts = [self.scene[f"lift_{i}"] for i in range(len(lifts))]
+        self._lift_time = 0.0
+        if not lifts:
+            return
+
+        def column(key: str) -> torch.Tensor:
+            return torch.tensor([lift[key] for lift in lifts], dtype=torch.float32, device=self.device)
+
+        # center of each slab's part of the pit, and of the slab
+        self._lift_xy = torch.stack([column("x"), column("y")], dim=1)
+        yaw = column("yaw")
+        self._lift_cos, self._lift_sin = torch.cos(yaw), torch.sin(yaw)
+        offset = column("offset")
+        self._lift_slab_xy = self._lift_xy + offset.unsqueeze(1) * torch.stack([self._lift_cos, self._lift_sin], dim=1)
+        self._lift_half = torch.stack([column("length"), column("width")], dim=1) / 2
+        self._lift_phase = column("phase")
+        zero = torch.zeros_like(yaw)
+        self._lift_quat = torch.stack([zero, zero, torch.sin(yaw / 2), torch.cos(yaw / 2)], dim=1)
+
+    def _lift_top(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """Height [m] and vertical speed [m/s] of the top of every slab, now."""
+        course = self.cfg.course
+        omega = 2 * math.pi / course.lift_period
+        angle = omega * self._lift_time + self._lift_phase
+        return course.lift_amplitude * torch.sin(angle), course.lift_amplitude * omega * torch.cos(angle)
+
+    def _move_lifts(self):
+        """Put every slab where it is at :attr:`_lift_time`, moving at its speed through the next physics step."""
+        if not self._lifts:
+            return
+        top, speed = self._lift_top()
+        n = self.num_envs
+        for i, lift in enumerate(self._lifts):
+            pose = torch.zeros(n, 7, device=self.device)
+            pose[:, :2] = self._lift_slab_xy[i]
+            pose[:, 2] = top[i] - self.cfg.course.lift_thickness / 2
+            pose[:, 3:] = self._lift_quat[i]
+            velocity = torch.zeros(n, 6, device=self.device)
+            velocity[:, 2] = speed[i]
+            lift.write_root_pose_to_sim_index(root_pose=pose)
+            lift.write_root_velocity_to_sim_index(root_velocity=velocity)
+
+    def _apply_action(self) -> None:
+        super()._apply_action()
+        # once per physics step
+        self._move_lifts()
+        self._lift_time += self.physics_dt
 
     # ------------------------------------------------------------------------------------------------------------------
     # guard rails
@@ -204,7 +263,21 @@ class HumanoidGaitLoopRaceEnv(HumanoidGaitRaceTrackEnv):
         # rays on a rail see the ground under it, which is flat at z = 0: the obstacles stop short of the rails
         hits = self._height_scanner.data.ray_hits_w.torch
         on_rail = self._distance_to_rail(hits[..., :2]) < self.cfg.rail_scan_band
-        return torch.where(on_rail, 0.0, hits[..., 2])
+        heights = torch.where(on_rail, 0.0, hits[..., 2])
+        # the slabs belong to the robots' own environments, out of the height scan's view: it sees their pits.
+        # Rays into a pit (its walls lie on the 10 cm ground grid, up to a cell outside it) see the top of the slab
+        # over that part of it
+        if self._lifts:
+            top, _ = self._lift_top()
+            margin = self.cfg.course.horizontal_scale
+            in_pit = hits[..., 2] < -0.02
+            for i in range(len(self._lifts)):
+                d = hits[..., :2] - self._lift_xy[i]
+                u = self._lift_cos[i] * d[..., 0] + self._lift_sin[i] * d[..., 1]
+                v = -self._lift_sin[i] * d[..., 0] + self._lift_cos[i] * d[..., 1]
+                inside = (u.abs() <= self._lift_half[i, 0] + margin) & (v.abs() <= self._lift_half[i, 1] + margin)
+                heights = torch.where(inside & in_pit, top[i], heights)
+        return heights
 
     # ------------------------------------------------------------------------------------------------------------------
     # race
@@ -311,6 +384,9 @@ class HumanoidGaitLoopRaceEnv(HumanoidGaitRaceTrackEnv):
         self._max_distance = self._progress.clone()
         HumanoidGaitRaceEnv._reset_idx(self, env_ids)
         self._park()
+        # the lifts start over with every race, flush with the track
+        self._lift_time = 0.0
+        self._move_lifts()
 
     # ------------------------------------------------------------------------------------------------------------------
     # follow camera

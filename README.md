@@ -54,8 +54,8 @@ One G1 per checkpoint. Name label above each robot = checkpoint file name.
 | --- | --- | --- |
 | `final` / `final-test` (default) | loop, 137 m per lap, see below | 200 s |
 | `final-v1` | easy: 5 left bends incl. a right-angle corner (R 2 m), 130 m, obstacles over half the lap, difficulty 0.4 | 200 s |
-| `final-v2` | medium: 7 bends (R 2-3.5 m) incl. a right-angle corner and a right-hand S bend in mud, 132 m, difficulty 0.6 | 200 s |
-| `final-v3` | hard: 10 tight bends (R 2.5-3 m), 3 to the right, 169 m, difficulty 1.0 | 250 s |
+| `final-v2` | medium: 7 bends (R 2-3.5 m) incl. a right-angle corner and a right-hand S bend in mud, 2 lift slabs (±0.15 m), 132 m, difficulty 0.6 | 200 s |
+| `final-v3` | hard: 10 tight bends (R 2.5-3 m), 3 to the right, 3 lift slabs (±0.3 m), 169 m, difficulty 1.0 | 250 s |
 | `final-straight` | 100 m straight: rough, stairs up, boxes, stairs down, slope | 60 s |
 | `midterm` | 100 m straight, flat | 60 s |
 | `midterm-plus` | 100 m straight, rough all the way (bumps 2-20 cm), no stairs | 60 s |
@@ -84,6 +84,7 @@ Full terrain details for students: [Area_Info.md](Area_Info.md)
 | Mud | S chicane | flat | friction 0.3, softer contact |
 | Obstacles | straights | geometry | difficulty 0.4; rough, boxes and waves higher than training |
 | Pillar forest | bottom straight | rows of 2-1-2 pillars, 0.3 m square, 1.2 m tall | gaps 1 m, rows 2 m apart; forward command 0.5 m/s, the yaw command does not steer around them |
+| Lift (V2, V3) | a straight | each slab where it is now | 2 (V2) or 3 (V3) slabs in a row across the track, 2 m long each, rising and sinking all race long (2 s period), neighbors alternating; flush when the race starts |
 
 What to train for: yaw-rate tracking while walking (bends need ±0.17-0.4 rad/s, corrections up to ±1), low
 friction (0.3-1.0) and soft ground, which the height scan cannot see, and the training obstacles.

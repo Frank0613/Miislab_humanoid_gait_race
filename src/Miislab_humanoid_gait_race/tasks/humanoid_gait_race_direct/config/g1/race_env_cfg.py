@@ -264,7 +264,7 @@ class HumanoidGaitLoopRaceV1EnvCfg(HumanoidGaitLoopRaceEnvCfg):
 @configclass
 class HumanoidGaitLoopRaceV2EnvCfg(HumanoidGaitLoopRaceEnvCfg):
     """Final race V2 (medium): a right-angle corner, tight bends and an S bend turning right through mud, higher
-    obstacles, four rows of pillars, slipperier sand and mud."""
+    obstacles, four rows of pillars, two lift slabs, slipperier sand and mud."""
 
     course: LoopCourseCfg = LoopCourseCfg(
         corners=(
@@ -278,7 +278,7 @@ class HumanoidGaitLoopRaceV2EnvCfg(HumanoidGaitLoopRaceEnvCfg):
         ),
         straight_obstacles=(
             ("bottom", ("slope", "wave", "pillars", "rough")),
-            ("edge_1", ("boxes",)),
+            ("edge_1", ("lift", "boxes")),
             ("edge_2", ("rough",)),
             ("edge_4", ("boxes",)),
             ("edge_5", ("rough", "stairs_up")),
@@ -295,6 +295,8 @@ class HumanoidGaitLoopRaceV2EnvCfg(HumanoidGaitLoopRaceEnvCfg):
         wave_amplitude_range=(0.04, 0.3),
         pillar_rows=(2, 1, 2, 1),
         pillar_gap=0.9,
+        lift_amplitude=0.15,
+        lift_count=2,
         sand_friction=0.4,
         sand_solref=(0.05, 1.0),
         mud_friction=0.25,
@@ -309,7 +311,8 @@ class HumanoidGaitLoopRaceV2EnvCfg(HumanoidGaitLoopRaceEnvCfg):
 @configclass
 class HumanoidGaitLoopRaceV3EnvCfg(HumanoidGaitLoopRaceEnvCfg):
     """Final race V3 (hard): a long loop of tight bends, three of them to the right, the hardest obstacles, five rows
-    of pillars, sand and mud over two bends each. Not every policy is expected to finish: the distance counts."""
+    of pillars, three lift slabs moving twice as far as in V2, sand and mud over two bends each. Not every policy is
+    expected to finish: the distance counts."""
 
     episode_length_s = 250.0
 
@@ -330,7 +333,7 @@ class HumanoidGaitLoopRaceV3EnvCfg(HumanoidGaitLoopRaceEnvCfg):
             ("bottom", ("slope", "wave", "pillars")),
             ("edge_2", ("boxes",)),
             ("edge_4", ("rough", "boxes")),
-            ("edge_6", ("stairs_up", "wave")),
+            ("edge_6", ("stairs_up", "lift", "wave")),
             ("edge_8", ("boxes", "rough")),
             ("edge_9", ("rough",)),
         ),
@@ -345,6 +348,8 @@ class HumanoidGaitLoopRaceV3EnvCfg(HumanoidGaitLoopRaceEnvCfg):
         wave_amplitude_range=(0.04, 0.35),
         pillar_rows=(2, 1, 2, 1, 2),
         pillar_gap=0.8,
+        lift_amplitude=0.3,
+        lift_count=3,
         sand_friction=0.35,
         sand_solref=(0.05, 1.0),
         mud_friction=0.2,

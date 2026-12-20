@@ -21,12 +21,16 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 import isaaclab.sim as sim_utils
+from isaaclab.assets import RigidObjectCfg
 from isaaclab.sim.utils import clone, get_current_stage
 from isaaclab.utils import configclass
 
 from .loop_course import LoopCourseCfg
 from .loop_terrain import build_markings, build_surfaces
 from .race_track import BLACK, GRAY, RED, WHITE, _Builder, add_fence
+
+# colors of the lift slabs, alternating along a row
+LIFT_COLORS = ((0.95, 0.7, 0.1), (0.95, 0.45, 0.1))
 
 if TYPE_CHECKING:
     from pxr import Usd
@@ -70,8 +74,8 @@ def _spawn_solid_floor(stage: Usd.Stage, root: str, cfg: LoopTrackCfg, holes: li
     """Invisible solid boxes under the ground mesh, which has no thickness.
 
     A limb pushed through a triangle mesh is pushed on downwards, and the robot sinks under the ground; the boxes stop
-    it from below. Their top is just under the track, and lower under the sand and the mud (``holes``: x0, y0, x1,
-    y1 and the top there), where the ground lies lower. Colliders only, with the ``guide`` purpose: not
+    it from below. Their top is just under the track, and lower under the sand, the mud and the lift pits (``holes``:
+    x0, y0, x1, y1 and the top there), where the ground lies lower. Colliders only, with the ``guide`` purpose: not
     drawn, and below the surface the height scan sees.
     """
     from pxr import Gf, UsdGeom, UsdPhysics  # noqa: PLC0415
@@ -110,6 +114,34 @@ def _spawn_solid_floor(stage: Usd.Stage, root: str, cfg: LoopTrackCfg, holes: li
             xform.AddScaleOp().Set(Gf.Vec3f(x1 - x0, y1 - y0, cfg.floor_thickness))
             UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
             sim_utils.bind_physics_material(path, material_path, stage=stage)
+
+
+def _lift_corners(lift: dict[str, float]) -> np.ndarray:
+    """The four corners (x, y) of a slab's part of a lift pit [m]."""
+    c, s = math.cos(lift["yaw"]), math.sin(lift["yaw"])
+    half = np.array([[1, 1], [1, -1], [-1, -1], [-1, 1]]) * (lift["length"] / 2, lift["width"] / 2)
+    return np.array([lift["x"], lift["y"]]) + half @ np.array([[c, s], [-s, c]])
+
+
+def lift_cfg(course: LoopCourseCfg, index: int) -> RigidObjectCfg:
+    """Slab ``index`` of the lifts: a kinematic box in every environment, moved by the race environment."""
+    lift = course.lifts()[index]
+    c, s = math.cos(lift["yaw"]), math.sin(lift["yaw"])
+    return RigidObjectCfg(
+        prim_path=f"{{ENV_REGEX_NS}}/Lift_{index}",
+        spawn=sim_utils.CuboidCfg(
+            size=(lift["slab_length"], lift["width"] - 2 * course.lift_gap, course.lift_thickness),
+            rigid_props=sim_utils.RigidBodyPropertiesCfg(kinematic_enabled=True, disable_gravity=True),
+            mass_props=sim_utils.MassPropertiesCfg(mass=100.0),
+            collision_props=sim_utils.CollisionPropertiesCfg(),
+            physics_material=sim_utils.RigidBodyMaterialCfg(static_friction=1.0, dynamic_friction=1.0),
+            visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=LIFT_COLORS[index % len(LIFT_COLORS)]),
+        ),
+        init_state=RigidObjectCfg.InitialStateCfg(
+            pos=(lift["x"] + c * lift["offset"], lift["y"] + s * lift["offset"], -course.lift_thickness / 2),
+            rot=(0.0, 0.0, math.sin(lift["yaw"] / 2), math.cos(lift["yaw"] / 2)),
+        ),
+    )
 
 
 def _spawn_fences(stage: Usd.Stage, root: str, cfg: LoopTrackCfg):
@@ -168,6 +200,15 @@ def spawn_loop_track(
             for k in ("sand", "mud")
             if len(surfaces[k].faces)
         ]
+        for lift in course.lifts():
+            corners = _lift_corners(lift)
+            holes.append(
+                (
+                    *(corners.min(axis=0) - cfg.floor_margin),
+                    *(corners.max(axis=0) + cfg.floor_margin),
+                    cfg.floor_top - course.lift_pit_depth - 0.03,
+                )
+            )
         _spawn_solid_floor(stage, prim_path, cfg, holes)
     if len(surfaces["sand"].faces):
         _spawn_surface(stage, f"{prim_path}/Sand", surfaces["sand"], course.sand_friction, course.sand_solref)

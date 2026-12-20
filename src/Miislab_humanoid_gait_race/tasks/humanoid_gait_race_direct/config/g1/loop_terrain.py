@@ -262,6 +262,9 @@ def _obstacle(kind: str, u: np.ndarray, v: np.ndarray, length: float, course: Lo
                 center = (k - (count - 1) / 2) * pitch
                 heights[near_row & (np.abs(d - center) < size / 2)] = course.pillar_height
         return heights
+    if kind == "lift":
+        # the pit of the moving slab, spawned by the race environment
+        return np.full_like(u, -course.lift_pit_depth)
     raise ValueError(f"Unknown obstacle '{kind}'.")
 
 
