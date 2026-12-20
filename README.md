@@ -38,7 +38,7 @@ uv run isaaclab list_envs
 # 6. the checkpoints to race go in models/ (git-ignored), then race
 mkdir -p models
 cp /path/to/*.pt models/
-# write schedule.json (see Race), then
+# write schedules/schedule.json (see Race), then
 uv run python scripts/race.py --viz kit
 ```
 
@@ -89,7 +89,7 @@ Full terrain details for students: [Area_Info.md](Area_Info.md)
 What to train for: yaw-rate tracking while walking (bends need ±0.17-0.4 rad/s, corrections up to ±1), low
 friction (0.3-1.0) and soft ground, which the height scan cannot see, and the training obstacles.
 
-### Schedule (`schedule.json`)
+### Schedule (`schedules/schedule.json`)
 
 ```json
 {
@@ -118,7 +118,7 @@ friction (0.3-1.0) and soft ground, which the height scan cannot see, and the tr
 
 ```bash
 uv run python scripts/race.py --viz kit
-uv run python scripts/race.py --schedule schedule-plus.json --viz kit
+uv run python scripts/race.py --schedule schedules/schedule-plus.json --viz kit
 ```
 
 | Key | Action |
@@ -142,7 +142,7 @@ Round 1 - Group 1
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--schedule` | `schedule.json` | schedule file |
+| `--schedule` | `schedules/schedule.json` | schedule file |
 | `--lanes` | schedule's `lanes` | number of lanes |
 | `--models_dir` | `models` | folder for bare names |
 | `--results_dir` | `results` | results folder |

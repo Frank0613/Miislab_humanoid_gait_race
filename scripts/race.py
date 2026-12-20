@@ -5,11 +5,11 @@
 
 """Race skrl checkpoints against each other on the race course, round after round, in one simulator window.
 
-The races come from a schedule file (``schedule.json`` by default): a list of rounds, each a list of groups, each
-group the checkpoints that race together. Rounds and groups are numbered in order (``Round 1 - Group 1``, ...), and a
-group with no checkpoint is filled in later, while the window is open, e.g. with the winners of the round before. A
-checkpoint is the name of a file in ``models/`` (``a`` or ``a.pt`` is ``models/a.pt``), or a path with a folder in
-it:
+The races come from a schedule file (``schedules/schedule.json`` by default): a list of rounds, each a list of
+groups, each group the checkpoints that race together. Rounds and groups are numbered in order (``Round 1 - Group
+1``, ...), and a group with no checkpoint is filled in later, while the window is open, e.g. with the winners of the
+round before. A checkpoint is the name of a file in ``models/`` (``a`` or ``a.pt`` is ``models/a.pt``, from the
+working directory), or a path with a folder in it, relative to the schedule file:
 
 .. code-block:: json
 
@@ -44,7 +44,7 @@ ground all the way, no stairs) or any task id.
 .. code-block:: bash
 
     uv run python scripts/race.py --viz kit
-    uv run python scripts/race.py --schedule finals.json --viz kit
+    uv run python scripts/race.py --schedule schedules/schedule-v1.json --viz kit
     uv run python scripts/race.py a b --task midterm --viz kit
     uv run python scripts/race.py models/a.pt models/b.pt --viz newton --difficulty 0.7 --rounds 3 --real-time
 """
@@ -69,7 +69,7 @@ RACE_TASKS = {
     "midterm-plus": "Miislab-Humanoid-Gait-Rl-G1-Race-Midterm-Plus",
 }
 RESULTS_FLAG = "--results_file"
-DEFAULT_SCHEDULE = "schedule.json"
+DEFAULT_SCHEDULE = os.path.join("schedules", "schedule.json")
 # the race starts on Enter, not on a letter: W, A, S and D fly the camera in the Kit window
 START_KEYS = frozenset({"ENTER", "NUMPAD_ENTER"})
 
@@ -162,12 +162,12 @@ def build_parser() -> argparse.ArgumentParser:
 def checkpoint_path(entry: str, base: str, models_dir: str) -> str:
     """Path of a checkpoint: a bare name is a file in ``models_dir`` (``.pt`` added if missing), else a path.
 
-    Relative paths and ``models_dir`` are relative to ``base``.
+    Relative paths are relative to ``base``; a relative ``models_dir`` is relative to the working directory.
     """
     if not isinstance(entry, str) or not entry:
         raise ValueError(f"a checkpoint is a file name, not {entry!r}")
     if not os.path.isabs(entry) and not os.path.dirname(entry):
-        entry = os.path.join(models_dir, entry if entry.endswith(".pt") else f"{entry}.pt")
+        entry = os.path.join(os.path.abspath(models_dir), entry if entry.endswith(".pt") else f"{entry}.pt")
     return entry if os.path.isabs(entry) else os.path.relpath(os.path.join(base, entry))
 
 
