@@ -121,7 +121,11 @@ class LoopCourseCfg:
     wave_count: int = 3
     # pillar forest: rows of square pillars to walk around, not scaled by the difficulty
     pillar_rows: tuple[int, ...] = (2, 1, 2)
-    """Number of pillars in each row, centered on the track."""
+    """Number of pillars in each row, centered on the track (but see :attr:`pillar_offset`)."""
+    pillar_offset: float = 0.3
+    """A row with a pillar on the center line (an odd number of pillars) moves this far sideways, the first such row
+    to the left, the next to the right, and so on [m]: a robot on the center line brushes it with a shoulder instead
+    of walking into it head on."""
     pillar_size: float = 0.3
     """Side of a square pillar [m]."""
     pillar_height: float = 1.2

@@ -252,14 +252,20 @@ def _obstacle(kind: str, u: np.ndarray, v: np.ndarray, length: float, course: Lo
         amplitude = lerp(course.wave_amplitude_range)
         return amplitude * 0.5 * (1.0 - np.cos(2 * np.pi * u / course.wave_length))
     if kind == "pillars":
-        # rows of square pillars on the flat track, each row centered on it
+        # rows of square pillars on the flat track, each row centered on it but those with a pillar on the center line
         d = v - (course.track_width / 2 + course.obstacle_overhang)
         size, pitch = course.pillar_size, course.pillar_size + course.pillar_gap
         heights = np.zeros_like(u)
+        odd_rows = 0
         for row, count in enumerate(course.pillar_rows):
             near_row = np.abs(u - size / 2 - row * course.pillar_row_spacing) < size / 2
+            # off the center line, alternately to the left and to the right
+            shift = 0.0
+            if count % 2 == 1:
+                shift = course.pillar_offset * (1 if odd_rows % 2 == 0 else -1)
+                odd_rows += 1
             for k in range(count):
-                center = (k - (count - 1) / 2) * pitch
+                center = (k - (count - 1) / 2) * pitch + shift
                 heights[near_row & (np.abs(d - center) < size / 2)] = course.pillar_height
         return heights
     if kind == "lift":

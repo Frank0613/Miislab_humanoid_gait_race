@@ -83,7 +83,7 @@ Full terrain details for students: [Area_Info.md](Area_Info.md)
 | Sand | hairpin, on the track | 3 cm lower, 0-4 cm uneven | friction 0.5, softer contact |
 | Mud | S chicane | flat | friction 0.3, softer contact |
 | Obstacles | straights | geometry | difficulty 0.4; rough, boxes and waves higher than training |
-| Pillar forest | bottom straight | rows of 2-1-2 pillars, 0.3 m square, 1.2 m tall | gaps 1 m, rows 2 m apart; forward command 0.5 m/s, the yaw command does not steer around them |
+| Pillar forest | bottom straight | rows of 2-1-2 pillars, 0.3 m square, 1.2 m tall; a single pillar 0.3 m off the center line, alternately left and right | gaps 1 m, rows 2 m apart; forward command 0.5 m/s, the yaw command does not steer around them |
 | Lift (V2, V3) | a straight | each slab where it is now | 2 (V2) or 3 (V3) slabs in a row across the track, 2 m long each, rising and sinking all race long (2 s period), neighbors alternating; flush when the race starts |
 
 What to train for: yaw-rate tracking while walking (bends need ±0.17-0.4 rad/s, corrections up to ±1), low
