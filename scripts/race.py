@@ -28,10 +28,11 @@ it:
     }
 
 Every checkpoint drives one G1 in its own lane, named after its checkpoint file. Each group loads its robots at
-the start and waits: in the Kit window, press **S** to start the race, **N** to go to the next group once it is over
-(or to stop a race early), **R** to race the current group again (its new result replaces the old one), and **F** to
-switch between the follow camera and your own camera. The result of every group is written to
-``results/<date-time>/round_<n>/group_<m>.txt``; the ranking of all races is printed when the window is closed.
+the start and waits: in the Kit window, press **Enter** to start the race (not a letter: W, A, S, D move the camera),
+**N** to go to the next group once it is over (or to stop a race early), **R** to race the current group again (its
+new result replaces the old one), and **F** to switch between the follow camera and your own camera. The result of
+every group is written to ``results/<date-time>/round_<n>/group_<m>.txt``; the ranking of all races is printed
+when the window is closed.
 Without a Kit window (``--viz newton``, no visualizer) or with ``--auto``, the races run one after the other.
 
 Checkpoints on the command line race instead of the schedule, ``--rounds`` times. ``--task`` picks the race:
@@ -69,6 +70,8 @@ RACE_TASKS = {
 }
 RESULTS_FLAG = "--results_file"
 DEFAULT_SCHEDULE = "schedule.json"
+# the race starts on Enter, not on a letter: W, A, S and D fly the camera in the Kit window
+START_KEYS = frozenset({"ENTER", "NUMPAD_ENTER"})
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -99,7 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--models_dir", type=str, default="models", help="Folder of the checkpoints named without a folder."
     )
     parser.add_argument(
-        "--auto", action="store_true", default=False, help="Start every round at once, without waiting for S and N."
+        "--auto", action="store_true", default=False, help="Start every round at once, without waiting for Enter and N."
     )
     parser.add_argument(
         "--task",
@@ -496,11 +499,11 @@ def run_race(argv: list[str]):
             race.refresh_view()
             return round_cfg, lane_policies, obs, env.state()
 
-        keys = RaceKeys(("S", "N", "R", "F"))
+        keys = RaceKeys((*START_KEYS, "N", "R", "F"))
         interactive = keys.available and not args_cli.auto
         hud = RaceHud()
         if interactive:
-            print("[RACE] keys in the Isaac Sim window: S start, N next race (or stop), R race again, F camera")
+            print("[RACE] keys in the Isaac Sim window: Enter start, N next race (or stop), R race again, F camera")
 
         index = 0
         loaded = load_round(index)
@@ -512,7 +515,7 @@ def run_race(argv: list[str]):
         with contextlib.suppress(KeyboardInterrupt), torch.inference_mode():
             while sim.is_running():
                 start_time = time.time()
-                # keys pressed since the last step, used now or never: an S pressed during a race must not start
+                # keys pressed since the last step, used now or never: an Enter pressed during a race must not start
                 # the next one, an N pressed at the start must not stop the race once it runs
                 pressed = keys.take() if interactive else set()
                 if "F" in pressed:
@@ -537,12 +540,12 @@ def run_race(argv: list[str]):
                     if loaded is not None:
                         round_cfg, lane_policies, obs, states = loaded
                         state = "waiting"
-                        print(f"[RACE] {round_cfg['name']} again: press S to start")
+                        print(f"[RACE] {round_cfg['name']} again: press Enter to start")
                     elif state == "racing":
                         state = "over"
 
                 if state == "waiting":
-                    if not interactive or "S" in pressed:
+                    if not interactive or pressed & START_KEYS:
                         print(f"[RACE] {round_cfg['name']}: go!")
                         state = "racing"
                     else:
@@ -586,7 +589,7 @@ def run_race(argv: list[str]):
                 if time.time() - last_hud > 0.2:
                     last_hud = time.time()
                     if state == "waiting":
-                        status = f"{race.num_racers} robots at the start - press S to start"
+                        status = f"{race.num_racers} robots at the start - press Enter to start"
                     elif state == "racing":
                         status = "racing - N stops the race now, R starts it over"
                     elif index + 1 < len(rounds):

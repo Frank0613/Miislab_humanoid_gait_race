@@ -123,7 +123,7 @@ uv run python scripts/race.py --schedule schedule-plus.json --viz kit
 
 | Key | Action |
 | --- | --- |
-| `S` | start |
+| `Enter` | start (not `S`: `W` `A` `S` `D` move the camera) |
 | `N` | next group (during a race: stop and score now) |
 | `R` | race the current group again; new result overwrites the old |
 | `F` | follow camera ↔ free camera |
